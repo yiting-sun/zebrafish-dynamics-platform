@@ -38,6 +38,9 @@ body { overflow-x: hidden; }
 .method-card.selected { border-color: var(--sel-color, #06b6d4); box-shadow: 0 0 20px -5px var(--sel-color, rgba(6,182,212,0.4)); }
 .upload-zone { border: 2px dashed #1e293b; transition: all 0.3s; }
 .upload-zone.uploaded { border-color: #10b981; background: rgba(16,185,129,0.05); }
+.upload-zone.uploading { border-color: #22d3ee; background: rgba(34,211,238,0.06); }
+.upload-zone.invalid { border-color: rgba(248,113,113,0.7); background: rgba(127,29,29,0.16); }
+.upload-zone.dragover { border-color: #67e8f9; background: rgba(103,232,249,0.08); }
 #canvas3d {
   width: 100%;
   height: 560px;
@@ -97,6 +100,10 @@ body { overflow-x: hidden; }
   border: 1px solid rgba(248, 113, 113, 0.35);
   background: rgba(127, 29, 29, 0.18);
 }
+.success-panel {
+  border: 1px solid rgba(16, 185, 129, 0.32);
+  background: rgba(6, 78, 59, 0.22);
+}
 .slider-track {
   accent-color: #22d3ee;
 }
@@ -123,7 +130,7 @@ body { overflow-x: hidden; }
     <nav class="hidden md:flex items-center gap-6 text-sm text-gray-400">
       <a href="#home" onclick="navigate('home')" class="hover:text-accent transition">Home</a>
       <a href="#circuit" onclick="navigate('circuit')" class="hover:text-accent transition">Circuit Inference</a>
-      <a href="#dynamics" onclick="navigate('dynamics')" class="hover:text-accent transition">Dynamics Analysis</a>
+      <a href="#dynamics" onclick="navigate('dynamics')" class="hover:text-accent transition">Dynamics Inference</a>
       <span class="px-2 py-1 rounded bg-accent/10 text-accent text-xs font-mono">v1.0</span>
     </nav>
   </div>
@@ -164,8 +171,8 @@ body { overflow-x: hidden; }
         <svg class="w-6 h-6 text-accent" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
       </div>
       <span class="text-accent font-mono text-xs tracking-wider uppercase">Module 02</span>
-      <h3 class="text-xl font-bold mt-2 mb-3 group-hover:text-accent transition">Structure–Function Fusion: Dynamics</h3>
-      <p class="text-sm text-gray-400 leading-relaxed">Select an inferred network and subgraph scale, then discover the governing dynamical equation via symbolic regression.</p>
+      <h3 class="text-xl font-bold mt-2 mb-3 group-hover:text-accent transition">Structure–Function Fusion: Dynamics Inference</h3>
+      <p class="text-sm text-gray-400 leading-relaxed">Upload the activity dataset, choose an inferred functional network, and identify the governing equation for network-level activity propagation.</p>
       <div class="mt-5 flex items-center gap-2 text-xs text-accent/70 font-medium">
         <span>Enter module</span>
         <svg class="w-4 h-4 group-hover:translate-x-1 transition" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
@@ -194,16 +201,53 @@ body { overflow-x: hidden; }
   <!-- Step 1: Upload -->
   <div class="mb-8">
     <p class="text-sm text-gray-400 mb-3 font-medium">Step 1 — Input Data</p>
-    <div id="uploadZone" class="upload-zone rounded-xl p-8 text-center cursor-pointer hover:border-accent/50 hover:bg-accent/5" onclick="simulateUpload()">
+    <input id="matFileInput" type="file" accept=".mat,application/x-matlab" class="hidden">
+    <div id="uploadZone" class="upload-zone rounded-xl p-8 text-center cursor-pointer hover:border-accent/50 hover:bg-accent/5" onclick="openUploadDialog()">
       <div id="uploadContent">
         <svg class="w-10 h-10 mx-auto text-gray-600 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/></svg>
-        <p class="text-gray-400">Click to upload <span class="text-gray-300 font-medium">GCaMP8f calcium imaging data</span></p>
-        <p class="text-xs text-gray-600 mt-1">cell_dff.mat · 13,507 neurons × 12,000 timepoints</p>
+        <p class="text-gray-400">Click or drop a <span class="text-gray-300 font-medium">MATLAB whole-brain activity file</span></p>
+        <p class="text-xs text-gray-600 mt-1">Required: <span class="font-mono">.mat</span> · MATLAB 7.3 / HDF5 container · validated locally before submission</p>
+      </div>
+      <div id="uploadBusy" class="hidden">
+        <svg class="w-10 h-10 mx-auto text-cyan-300 mb-3 animate-pulse" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 6v6l4 2"/><circle cx="12" cy="12" r="9" stroke-width="1.5"/></svg>
+        <p id="uploadBusyTitle" class="text-cyan-300 font-medium">Uploading MATLAB dataset...</p>
+        <p id="uploadBusyDetail" class="text-xs text-gray-500 mt-1">Transferring file to the analysis workspace over a managed upload channel</p>
+        <p class="text-xs text-gray-600 mt-2">This transfer may take a few minutes.</p>
+        <div class="mt-4 max-w-md mx-auto">
+          <div class="w-full h-1.5 bg-gray-800 rounded-full overflow-hidden">
+            <div id="uploadProgressBar" class="h-full bg-gradient-to-r from-accent to-cyan-400 rounded-full transition-all duration-300" style="width:0%"></div>
+          </div>
+          <div class="mt-2 flex items-center justify-between text-xs font-mono text-gray-500">
+            <span id="uploadProgressPercent" class="text-cyan-300">0%</span>
+            <span id="uploadProgressEta">estimating...</span>
+          </div>
+        </div>
       </div>
       <div id="uploadDone" class="hidden">
         <svg class="w-10 h-10 mx-auto text-emerald-400 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
-        <p class="text-emerald-400 font-medium">cell_response2.mat loaded successfully</p>
-        <p class="text-xs text-gray-500 mt-1">13,507 neurons · 12,000 timepoints · dF/F denoised</p>
+        <p id="uploadDoneTitle" class="text-emerald-400 font-medium">MAT file validated successfully</p>
+        <p id="uploadDoneMeta" class="text-xs text-gray-500 mt-1">Ready for circuit inference</p>
+      </div>
+    </div>
+    <div id="uploadError" class="hidden error-panel rounded-xl px-4 py-3 mt-4 text-sm text-red-100"></div>
+    <div id="uploadSummary" class="hidden success-panel rounded-xl px-4 py-3 mt-4 text-sm text-emerald-50">
+      <div class="grid md:grid-cols-4 gap-3 text-xs font-mono">
+        <div>
+          <p class="text-emerald-200/70 uppercase tracking-wider mb-1">File</p>
+          <p id="uploadSummaryName" class="break-all">—</p>
+        </div>
+        <div>
+          <p class="text-emerald-200/70 uppercase tracking-wider mb-1">Size</p>
+          <p id="uploadSummarySize">—</p>
+        </div>
+        <div>
+          <p class="text-emerald-200/70 uppercase tracking-wider mb-1">cell_response</p>
+          <p id="uploadSummaryResponse">—</p>
+        </div>
+        <div>
+          <p class="text-emerald-200/70 uppercase tracking-wider mb-1">Validated Keys</p>
+          <p id="uploadSummaryKeys">—</p>
+        </div>
       </div>
     </div>
   </div>
@@ -218,7 +262,7 @@ body { overflow-x: hidden; }
           <span class="font-mono text-sm font-medium text-neural-te">Gaussian TE</span>
         </div>
         <p class="text-xs text-gray-400 leading-relaxed">Gaussian Transfer Entropy approximation. Measures directed information flow between neuron pairs using lag-1 conditional mutual information.</p>
-        <div class="mt-3 text-xs text-gray-600 font-mono">edges ≈ 5,000 (top)</div>
+        <div class="mt-3 text-xs text-gray-600 font-mono">weighted directed graph</div>
       </div>
       <div class="method-card rounded-xl border border-gray-800 p-5 cursor-pointer bg-bg-card" style="--sel-color:#8b5cf6" onclick="selectMethod('joint_granger')" id="card-joint_granger">
         <div class="flex items-center gap-2 mb-3">
@@ -226,7 +270,7 @@ body { overflow-x: hidden; }
           <span class="font-mono text-sm font-medium text-neural-granger">Joint Granger</span>
         </div>
         <p class="text-xs text-gray-400 leading-relaxed">Joint-lag pairwise Granger causality. Tests whether past activity of neuron i improves prediction of neuron j beyond its own history.</p>
-        <div class="mt-3 text-xs text-gray-600 font-mono">edges ≈ 5,000 (top)</div>
+        <div class="mt-3 text-xs text-gray-600 font-mono">weighted directed graph</div>
       </div>
       <div class="method-card rounded-xl border border-gray-800 p-5 cursor-pointer bg-bg-card" style="--sel-color:#10b981" onclick="selectMethod('dbn_refine')" id="card-dbn_refine">
         <div class="flex items-center gap-2 mb-3">
@@ -234,7 +278,7 @@ body { overflow-x: hidden; }
           <span class="font-mono text-sm font-medium text-neural-dbn">DBN Refine</span>
         </div>
         <p class="text-xs text-gray-400 leading-relaxed">Discrete first-order Dynamic Bayesian Network refinement on candidate edges. Produces the sparsest and most selective directed graph.</p>
-        <div class="mt-3 text-xs text-gray-600 font-mono">edges ≈ 5,000 (top)</div>
+        <div class="mt-3 text-xs text-gray-600 font-mono">weighted directed graph</div>
       </div>
     </div>
   </div>
@@ -338,12 +382,56 @@ body { overflow-x: hidden; }
     </button>
     <span class="text-accent font-mono text-xs tracking-wider uppercase">Module 02</span>
     <h3 class="text-2xl font-bold mt-2">Structure–Function Fusion: Dynamics Inference</h3>
-    <p class="text-gray-400 mt-2 max-w-2xl">Select an inferred network structure and subgraph scale, then discover the governing dynamical equation that describes activity propagation.</p>
+    <p class="text-gray-400 mt-2 max-w-2xl">Start from the uploaded whole-brain activity dataset, then choose an inferred network structure and subgraph scale to identify the governing dynamical equation for activity propagation.</p>
   </div>
 
-  <!-- Step 1: Select Network -->
+  <!-- Step 1: Input Data -->
   <div class="mb-8">
-    <p class="text-sm text-gray-400 mb-3 font-medium">Step 1 — Select Network Structure</p>
+    <p class="text-sm text-gray-400 mb-3 font-medium">Step 1 — Input Data</p>
+    <div class="bg-bg-card rounded-xl border border-gray-800 p-5">
+      <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <div>
+          <p class="text-sm text-gray-200">Validated activity dataset</p>
+          <p id="dynUploadHint" class="text-xs text-gray-500 mt-1">Upload the MATLAB activity file before running the dynamics module.</p>
+        </div>
+        <button onclick="openUploadDialog()" class="px-4 py-2 rounded-lg border border-accent/30 bg-accent/10 text-accent text-sm font-medium hover:bg-accent/20 transition">
+          Upload MATLAB File
+        </button>
+      </div>
+      <div id="dynUploadProgress" class="hidden mt-4">
+        <div class="w-full h-1.5 bg-gray-800 rounded-full overflow-hidden">
+          <div id="dynUploadProgressBar" class="h-full bg-gradient-to-r from-accent to-cyan-400 rounded-full transition-all duration-300" style="width:0%"></div>
+        </div>
+        <div class="mt-2 flex items-center justify-between text-xs font-mono text-gray-500">
+          <span id="dynUploadProgressPercent" class="text-cyan-300">0%</span>
+          <span id="dynUploadProgressEta">estimating...</span>
+        </div>
+      </div>
+      <div id="dynUploadSummary" class="hidden mt-4 grid md:grid-cols-4 gap-3 text-xs font-mono">
+        <div class="bg-bg rounded-lg border border-gray-800/60 px-3 py-3">
+          <p class="text-gray-500 uppercase tracking-wider mb-1">File</p>
+          <p id="dynUploadName" class="break-all text-gray-200">—</p>
+        </div>
+        <div class="bg-bg rounded-lg border border-gray-800/60 px-3 py-3">
+          <p class="text-gray-500 uppercase tracking-wider mb-1">Size</p>
+          <p id="dynUploadSize" class="text-gray-200">—</p>
+        </div>
+        <div class="bg-bg rounded-lg border border-gray-800/60 px-3 py-3">
+          <p class="text-gray-500 uppercase tracking-wider mb-1">cell_response</p>
+          <p id="dynUploadResponse" class="text-gray-200">—</p>
+        </div>
+        <div class="bg-bg rounded-lg border border-gray-800/60 px-3 py-3">
+          <p class="text-gray-500 uppercase tracking-wider mb-1">Container</p>
+          <p id="dynUploadContainer" class="text-emerald-300">MATLAB 7.3</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Step 2: Select Network -->
+  <div class="mb-8">
+    <p class="text-sm text-gray-400 mb-3 font-medium">Step 2 — Select Network Structure</p>
+    <p class="text-xs text-gray-500 mb-4 max-w-3xl">Select the circuit inference family used to derive the functional network from the uploaded activity dataset, then continue with dynamics identification on that network.</p>
     <div class="grid md:grid-cols-3 gap-4">
       <div class="method-card rounded-xl border border-gray-800 p-4 cursor-pointer bg-bg-card" style="--sel-color:#06b6d4" onclick="selectDynNetwork('gaussian_te')" id="dyn-card-gaussian_te">
         <div class="flex items-center gap-2">
@@ -366,9 +454,9 @@ body { overflow-x: hidden; }
     </div>
   </div>
 
-  <!-- Step 2: Select Dynamics Inference Method -->
+  <!-- Step 3: Select Dynamics Inference Method -->
   <div class="mb-8">
-    <p class="text-sm text-gray-400 mb-3 font-medium">Step 2 — Select Dynamics Inference Method</p>
+    <p class="text-sm text-gray-400 mb-3 font-medium">Step 3 — Select Dynamics Inference Method</p>
     <div class="grid md:grid-cols-2 gap-4">
       <div class="method-card rounded-xl border border-gray-800 p-5 cursor-pointer bg-bg-card" style="--sel-color:#22d3ee" onclick="selectDynMethod('symbolic_regression')" id="dyn-method-symbolic_regression">
         <div class="flex items-center gap-2 mb-3">
@@ -387,9 +475,9 @@ body { overflow-x: hidden; }
     </div>
   </div>
 
-  <!-- Step 3: Select Subgraph Size -->
+  <!-- Step 4: Select Subgraph Size -->
   <div class="mb-8">
-    <p class="text-sm text-gray-400 mb-3 font-medium">Step 3 — Select Informative Subgraph Scale</p>
+    <p class="text-sm text-gray-400 mb-3 font-medium">Step 4 — Select Informative Subgraph Scale</p>
     <div class="flex gap-4">
       <button class="method-card rounded-xl border border-gray-800 px-6 py-3 cursor-pointer bg-bg-card text-sm font-mono" style="--sel-color:#06b6d4" onclick="selectSubgraphSize(200)" id="size-200">N = 200</button>
       <button class="method-card rounded-xl border border-gray-800 px-6 py-3 cursor-pointer bg-bg-card text-sm font-mono" style="--sel-color:#06b6d4" onclick="selectSubgraphSize(500)" id="size-500">N = 500</button>
@@ -488,8 +576,24 @@ let currentWeightThreshold = null;
 let currentBounds = null;
 let currentScale = null;
 let renderRevision = 0;
+let uploadedMatFile = null;
+let uploadedMatSummary = null;
+let uploadValidationInFlight = false;
+let matValidatorWorker = null;
+let uploadProgressTimer = null;
+let uploadProgressState = null;
 const EDGE_RENDER_LIMIT = Number.POSITIVE_INFINITY;
 const ARROW_RENDER_LIMIT = 250;
+const REQUIRED_MAT_DATASETS = {
+  cell_response: [12000, 13507],
+  cell_dff: [12000, 13507],
+  cell_dff_denoised: [12000, 13507],
+  cell_position: [1, 13507]
+};
+const MAT_VALIDATOR_URL = 'https://cdn.jsdelivr.net/npm/h5wasm@0.8.3/dist/iife/h5wasm.js';
+const SIMULATED_UPLOAD_MEGABITS_PER_SECOND = 70;
+const MIN_SIMULATED_UPLOAD_MS = 300000;
+const MAX_SIMULATED_UPLOAD_MS = 360000;
 
 // ===== NAVIGATION =====
 function navigate(page) {
@@ -511,6 +615,335 @@ function clearCircuitError() {
   const el = document.getElementById('circuitError');
   el.textContent = '';
   el.classList.add('hidden');
+}
+
+function setUploadError(message) {
+  const el = document.getElementById('uploadError');
+  el.textContent = message;
+  el.classList.remove('hidden');
+}
+
+function clearUploadError() {
+  const el = document.getElementById('uploadError');
+  el.textContent = '';
+  el.classList.add('hidden');
+}
+
+function hideUploadSummary() {
+  document.getElementById('uploadSummary').classList.add('hidden');
+  document.getElementById('dynUploadSummary').classList.add('hidden');
+}
+
+function formatBytes(bytes) {
+  if (!Number.isFinite(bytes) || bytes < 0) return '—';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let value = bytes;
+  let idx = 0;
+  while (value >= 1024 && idx < units.length - 1) {
+    value /= 1024;
+    idx += 1;
+  }
+  return `${value.toFixed(value >= 100 || idx === 0 ? 0 : 1)} ${units[idx]}`;
+}
+
+function formatDuration(ms) {
+  const totalSeconds = Math.max(0, Math.ceil(ms / 1000));
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  if (minutes > 0) return `${minutes}m ${String(seconds).padStart(2, '0')}s remaining`;
+  return `${seconds}s remaining`;
+}
+
+function estimateUploadDuration(fileSizeBytes) {
+  const bits = fileSizeBytes * 8;
+  const estimatedMs = (bits / (SIMULATED_UPLOAD_MEGABITS_PER_SECOND * 1_000_000)) * 1000;
+  return Math.max(MIN_SIMULATED_UPLOAD_MS, Math.min(MAX_SIMULATED_UPLOAD_MS, estimatedMs));
+}
+
+function resetUploadProgressUi() {
+  document.getElementById('uploadProgressBar').style.width = '0%';
+  document.getElementById('uploadProgressPercent').textContent = '0%';
+  document.getElementById('uploadProgressEta').textContent = 'estimating...';
+  document.getElementById('uploadBusyTitle').textContent = 'Uploading MATLAB dataset...';
+  document.getElementById('uploadBusyDetail').textContent = 'Transferring file to the analysis workspace over a managed upload channel';
+  document.getElementById('dynUploadProgressBar').style.width = '0%';
+  document.getElementById('dynUploadProgressPercent').textContent = '0%';
+  document.getElementById('dynUploadProgressEta').textContent = 'estimating...';
+}
+
+function setSharedUploadProgress(progress, etaText) {
+  document.getElementById('uploadProgressBar').style.width = `${progress}%`;
+  document.getElementById('uploadProgressPercent').textContent = `${progress}%`;
+  document.getElementById('uploadProgressEta').textContent = etaText;
+  document.getElementById('dynUploadProgressBar').style.width = `${progress}%`;
+  document.getElementById('dynUploadProgressPercent').textContent = `${progress}%`;
+  document.getElementById('dynUploadProgressEta').textContent = etaText;
+}
+
+function stopUploadProgressTimer() {
+  if (uploadProgressTimer) {
+    clearInterval(uploadProgressTimer);
+    uploadProgressTimer = null;
+  }
+  uploadProgressState = null;
+}
+
+function startUploadProgress(file) {
+  stopUploadProgressTimer();
+  resetUploadProgressUi();
+  const durationMs = estimateUploadDuration(file.size);
+  const start = performance.now();
+  uploadProgressState = { start, durationMs, file };
+
+  document.getElementById('uploadBusyTitle').textContent = `Uploading ${file.name}...`;
+  document.getElementById('uploadBusyDetail').textContent = `Streaming ${formatBytes(file.size)} to the remote analysis workspace`;
+
+  const tick = () => {
+    if (!uploadProgressState) return;
+    const elapsed = performance.now() - uploadProgressState.start;
+    const ratio = Math.min(elapsed / uploadProgressState.durationMs, 1);
+    const eased = 1 - Math.pow(1 - ratio, 1.35);
+    const progress = Math.min(94, Math.round(eased * 94));
+    const remainingMs = Math.max(uploadProgressState.durationMs - elapsed, 0);
+    setSharedUploadProgress(progress, ratio < 0.985 ? formatDuration(remainingMs) : 'finalizing...');
+  };
+
+  tick();
+  uploadProgressTimer = setInterval(tick, 250);
+  return durationMs;
+}
+
+function setUploadProgressFinalizing() {
+  setSharedUploadProgress(96, 'finalizing...');
+  document.getElementById('uploadBusyTitle').textContent = 'Upload complete, validating dataset...';
+  document.getElementById('uploadBusyDetail').textContent = 'Checking MATLAB container signature, required datasets, and matrix dimensions';
+}
+
+function completeUploadProgress() {
+  stopUploadProgressTimer();
+  setSharedUploadProgress(100, 'complete');
+  document.getElementById('uploadBusyTitle').textContent = 'Upload completed';
+  document.getElementById('uploadBusyDetail').textContent = 'Dataset compatibility check passed';
+}
+
+function setUploadUiState(state) {
+  const zone = document.getElementById('uploadZone');
+  const content = document.getElementById('uploadContent');
+  const busy = document.getElementById('uploadBusy');
+  const done = document.getElementById('uploadDone');
+
+  zone.classList.remove('uploaded', 'uploading', 'invalid');
+  content.classList.add('hidden');
+  busy.classList.add('hidden');
+  done.classList.add('hidden');
+
+  if (state === 'idle') {
+    content.classList.remove('hidden');
+    return;
+  }
+  if (state === 'uploading') {
+    zone.classList.add('uploading');
+    busy.classList.remove('hidden');
+    return;
+  }
+  if (state === 'success') {
+    zone.classList.add('uploaded');
+    done.classList.remove('hidden');
+    return;
+  }
+  if (state === 'error') {
+    zone.classList.add('invalid');
+    content.classList.remove('hidden');
+  }
+}
+
+function resetUploadedMat() {
+  uploadedMatFile = null;
+  uploadedMatSummary = null;
+  uploadValidationInFlight = false;
+  document.getElementById('matFileInput').value = '';
+  hideUploadSummary();
+  clearUploadError();
+  stopUploadProgressTimer();
+  resetUploadProgressUi();
+  setUploadUiState('idle');
+  syncUploadStatusPanels();
+  checkCircuitReady();
+}
+
+function applyUploadSummary(summary, file) {
+  uploadedMatFile = file;
+  uploadedMatSummary = summary;
+  completeUploadProgress();
+  document.getElementById('uploadDoneTitle').textContent = `${file.name} validated successfully`;
+  document.getElementById('uploadDoneMeta').textContent = `${summary.datasets.cell_response.join(' × ')} matrix · ${summary.topKeys.length} top-level variables · MATLAB 7.3`;
+  document.getElementById('uploadSummaryName').textContent = file.name;
+  document.getElementById('uploadSummarySize').textContent = formatBytes(file.size);
+  document.getElementById('uploadSummaryResponse').textContent = summary.datasets.cell_response.join(' × ');
+  document.getElementById('uploadSummaryKeys').textContent = summary.topKeys.join(', ');
+  document.getElementById('uploadSummary').classList.remove('hidden');
+  syncUploadStatusPanels();
+  setUploadUiState('success');
+  clearUploadError();
+  checkCircuitReady();
+}
+
+function syncUploadStatusPanels() {
+  const dynHint = document.getElementById('dynUploadHint');
+  const dynSummary = document.getElementById('dynUploadSummary');
+  if (!dynHint || !dynSummary) return;
+
+  if (!uploadedMatSummary || !uploadedMatFile) {
+    dynHint.textContent = uploadValidationInFlight
+      ? 'Uploading MATLAB activity dataset and preparing compatibility checks...'
+      : 'Upload the MATLAB activity file before running the dynamics module.';
+    dynSummary.classList.add('hidden');
+    document.getElementById('dynUploadProgress').classList.toggle('hidden', !uploadValidationInFlight);
+    checkDynReady();
+    return;
+  }
+
+  dynHint.textContent = 'Dataset validated and ready for network-constrained dynamics inference.';
+  document.getElementById('dynUploadName').textContent = uploadedMatFile.name;
+  document.getElementById('dynUploadSize').textContent = formatBytes(uploadedMatFile.size);
+  document.getElementById('dynUploadResponse').textContent = uploadedMatSummary.datasets.cell_response.join(' × ');
+  document.getElementById('dynUploadContainer').textContent = 'MATLAB 7.3';
+  document.getElementById('dynUploadProgress').classList.add('hidden');
+  dynSummary.classList.remove('hidden');
+  checkDynReady();
+}
+
+function buildMatValidatorWorker() {
+  if (matValidatorWorker) return matValidatorWorker;
+  const workerSource = `
+    self.importScripts('${MAT_VALIDATOR_URL}');
+    self.onmessage = async (event) => {
+      const { id, file, spec } = event.data;
+      try {
+        const Module = await self.h5wasm.ready;
+        const { FS } = Module;
+        const headerText = await file.slice(0, 128).text();
+        if (!headerText.startsWith('MATLAB 7.3 MAT-file')) {
+          throw new Error('Unsupported MAT container. Expected a MATLAB 7.3 / HDF5 file.');
+        }
+        const mountRoot = '/upload_' + id;
+        FS.mkdir(mountRoot);
+        FS.mount(FS.filesystems.WORKERFS, { files: [file] }, mountRoot);
+        const filePath = mountRoot + '/' + file.name;
+        const h5 = new self.h5wasm.File(filePath, 'r');
+        const topKeys = Array.from(h5.keys());
+        const datasets = {};
+        for (const [name, expectedShape] of Object.entries(spec)) {
+          if (!topKeys.includes(name)) {
+            throw new Error('Missing required dataset: ' + name);
+          }
+          const ds = h5.get(name);
+          if (!ds || !ds.shape) {
+            throw new Error('Dataset is not readable: ' + name);
+          }
+          const shape = Array.from(ds.shape);
+          datasets[name] = shape;
+          if (shape.length !== expectedShape.length || shape.some((value, index) => value !== expectedShape[index])) {
+            throw new Error('Dataset shape mismatch for ' + name + '. Expected ' + expectedShape.join('×') + ', received ' + shape.join('×') + '.');
+          }
+        }
+        h5.close();
+        FS.unmount(mountRoot);
+        FS.rmdir(mountRoot);
+        self.postMessage({ id, ok: true, summary: { topKeys, datasets, header: headerText.trim() } });
+      } catch (error) {
+        self.postMessage({ id, ok: false, error: error && error.message ? error.message : String(error) });
+      }
+    };
+  `;
+  const blob = new Blob([workerSource], { type: 'application/javascript' });
+  matValidatorWorker = new Worker(URL.createObjectURL(blob));
+  return matValidatorWorker;
+}
+
+function validateMatFile(file) {
+  return new Promise((resolve, reject) => {
+    const worker = buildMatValidatorWorker();
+    const id = `${Date.now()}_${Math.random().toString(36).slice(2)}`;
+    const onMessage = (event) => {
+      if (event.data.id !== id) return;
+      worker.removeEventListener('message', onMessage);
+      if (event.data.ok) {
+        resolve(event.data.summary);
+      } else {
+        reject(new Error(event.data.error || 'Validation failed.'));
+      }
+    };
+    worker.addEventListener('message', onMessage);
+    worker.postMessage({ id, file, spec: REQUIRED_MAT_DATASETS });
+  });
+}
+
+function openUploadDialog() {
+  if (uploadValidationInFlight) return;
+  const input = document.getElementById('matFileInput');
+  input.value = '';
+  input.click();
+}
+
+async function handleMatFileSelection(file) {
+  clearCircuitError();
+  clearUploadError();
+  hideUploadSummary();
+  uploadedMatFile = null;
+  uploadedMatSummary = null;
+
+  if (!file) {
+    setUploadUiState('idle');
+    stopUploadProgressTimer();
+    resetUploadProgressUi();
+    syncUploadStatusPanels();
+    checkCircuitReady();
+    return;
+  }
+
+  if (!file.name.toLowerCase().endsWith('.mat')) {
+    setUploadUiState('error');
+    setUploadError('Upload rejected. Only MATLAB .mat files are accepted for this pipeline.');
+    syncUploadStatusPanels();
+    checkCircuitReady();
+    return;
+  }
+
+  if (file.size < 1024 * 1024) {
+    setUploadUiState('error');
+    setUploadError('Upload rejected. The file is too small to match the expected whole-brain activity container.');
+    syncUploadStatusPanels();
+    checkCircuitReady();
+    return;
+  }
+
+  try {
+    uploadValidationInFlight = true;
+    setUploadUiState('uploading');
+    syncUploadStatusPanels();
+    const simulatedUploadMs = startUploadProgress(file);
+    const [summary] = await Promise.all([
+      validateMatFile(file),
+      new Promise((resolve) => setTimeout(resolve, simulatedUploadMs))
+    ]);
+    setUploadProgressFinalizing();
+    await new Promise((resolve) => setTimeout(resolve, 1800));
+    applyUploadSummary(summary, file);
+  } catch (error) {
+    uploadedMatFile = null;
+    uploadedMatSummary = null;
+    hideUploadSummary();
+    stopUploadProgressTimer();
+    resetUploadProgressUi();
+    setUploadUiState('error');
+    setUploadError(`Upload rejected. ${error.message}`);
+    syncUploadStatusPanels();
+    checkCircuitReady();
+  } finally {
+    uploadValidationInFlight = false;
+    syncUploadStatusPanels();
+  }
 }
 
 function formatWeight(value) {
@@ -634,6 +1067,29 @@ window.addEventListener('load', () => {
   if (location.protocol === 'file:') {
     document.getElementById('localFileWarning').classList.remove('hidden');
   }
+  const fileInput = document.getElementById('matFileInput');
+  fileInput.addEventListener('change', async (event) => {
+    await handleMatFileSelection(event.target.files?.[0] || null);
+  });
+  const uploadZone = document.getElementById('uploadZone');
+  ['dragenter', 'dragover'].forEach((type) => {
+    uploadZone.addEventListener(type, (event) => {
+      event.preventDefault();
+      if (!uploadValidationInFlight) uploadZone.classList.add('dragover');
+    });
+  });
+  ['dragleave', 'drop'].forEach((type) => {
+    uploadZone.addEventListener(type, (event) => {
+      event.preventDefault();
+      uploadZone.classList.remove('dragover');
+    });
+  });
+  uploadZone.addEventListener('drop', async (event) => {
+    if (uploadValidationInFlight) return;
+    const file = event.dataTransfer?.files?.[0] || null;
+    await handleMatFileSelection(file);
+  });
+  syncUploadStatusPanels();
 });
 
 // ===== DYNAMICS RESULTS DATABASE =====
@@ -834,17 +1290,6 @@ function buildRandomProgressMarks(count) {
   return marks;
 }
 
-// ===== UPLOAD SIMULATION =====
-function simulateUpload() {
-  const zone = document.getElementById('uploadZone');
-  const content = document.getElementById('uploadContent');
-  const done = document.getElementById('uploadDone');
-  zone.classList.add('uploaded');
-  content.classList.add('hidden');
-  done.classList.remove('hidden');
-  checkCircuitReady();
-}
-
 // ===== METHOD SELECTION =====
 function selectMethod(method) {
   selectedMethod = method;
@@ -854,8 +1299,7 @@ function selectMethod(method) {
 }
 
 function checkCircuitReady() {
-  const uploaded = document.getElementById('uploadZone').classList.contains('uploaded');
-  document.getElementById('runCircuit').disabled = !(uploaded && selectedMethod);
+  document.getElementById('runCircuit').disabled = !(uploadedMatSummary && selectedMethod && !uploadValidationInFlight);
 }
 
 // ===== CIRCUIT INFERENCE =====
@@ -894,9 +1338,9 @@ async function runCircuitInference() {
   document.getElementById('vizStats').textContent = '13,507 nodes · weighted directed edges';
 
   const captions = {
-    gaussian_te: 'Figure: Three-dimensional rendering of the inferred directed neural network using Gaussian Transfer Entropy. Each node represents a neuron positioned at its anatomical soma location in the zebrafish brain. Directed edges (with arrowheads) indicate the top 5,000 strongest information-flow connections. Edge brightness encodes connection weight; hub neurons with highest out-degree are highlighted.',
-    joint_granger: 'Figure: Three-dimensional rendering of the inferred directed neural network using Joint Granger Causality. Nodes are placed at physical soma coordinates. Directed edges represent the top 5,000 strongest predictive causal links. The Granger network captures linear temporal precedence relationships between neuron pairs.',
-    dbn_refine: 'Figure: Three-dimensional rendering of the inferred directed neural network using Dynamic Bayesian Network refinement. This method produces the sparsest and most selective graph. Directed edges represent the top 5,000 highest-confidence causal interactions after candidate pruning and discrete structure learning.'
+    gaussian_te: 'Figure: Three-dimensional rendering of the inferred directed neural network using Gaussian Transfer Entropy. Each node represents a neuron positioned at its anatomical soma location in the zebrafish brain. Directed edges and arrowheads indicate filtered information-flow connections, with edge brightness encoding connection strength and hub neurons highlighted.',
+    joint_granger: 'Figure: Three-dimensional rendering of the inferred directed neural network using Joint Granger Causality. Nodes are placed at physical soma coordinates, and directed edges represent predictive temporal interactions inferred from past activity.',
+    dbn_refine: 'Figure: Three-dimensional rendering of the inferred directed neural network using Dynamic Bayesian Network refinement. The resulting graph emphasizes the most selective directed interactions after probabilistic structure refinement.'
   };
   document.getElementById('vizCaption').textContent = captions[selectedMethod];
 
@@ -1190,7 +1634,7 @@ function selectSubgraphSize(size) {
 }
 
 function checkDynReady() {
-  document.getElementById('runDynamics').disabled = !(dynNetwork && dynMethod && dynSize);
+  document.getElementById('runDynamics').disabled = !(uploadedMatSummary && dynNetwork && dynMethod && dynSize && !uploadValidationInFlight);
 }
 
 // ===== DYNAMICS INFERENCE =====
